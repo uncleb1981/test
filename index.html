@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0d0d1a" />
+  <title>Block Tap</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    :root {
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --hud-height: calc(60px + var(--safe-top));
+    }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    body {
+      background: #0d0d1a;
+      font-family: -apple-system, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      position: fixed;
+      inset: 0;
+    }
+
+    #hud {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: var(--hud-height);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      padding: 0 20px calc(10px) 20px;
+      padding-left: calc(20px + var(--safe-left));
+      padding-right: calc(20px + var(--safe-right));
+      background: rgba(0,0,0,0.5);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      z-index: 100;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+
+    #score-display {
+      font-size: 32px;
+      font-weight: 800;
+      color: #fff;
+      text-shadow: 0 0 20px rgba(100,200,255,0.6);
+      min-width: 90px;
+      letter-spacing: -0.5px;
+    }
+
+    #combo-display {
+      font-size: 17px;
+      font-weight: 700;
+      color: #ffd700;
+      text-shadow: 0 0 12px rgba(255,215,0,0.9);
+      text-align: center;
+      min-width: 100px;
+      transition: transform 0.1s;
+    }
+
+    #combo-display.pop { transform: scale(1.45); }
+
+    #lives-display {
+      font-size: 24px;
+      min-width: 90px;
+      text-align: right;
+      letter-spacing: 2px;
+    }
+
+    #arena {
+      position: fixed;
+      top: var(--hud-height);
+      left: 0; right: 0;
+      bottom: calc(var(--safe-bottom) + 36px);
+    }
+
+    .block {
+      position: absolute;
+      border-radius: 20px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+      font-weight: 800;
+      color: rgba(255,255,255,0.9);
+      text-shadow: 0 2px 8px rgba(0,0,0,0.3);
+      box-shadow: 0 8px 28px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.28);
+      transform-origin: center;
+      animation: blockIn 0.2s cubic-bezier(0.34,1.56,0.64,1) forwards;
+      will-change: transform;
+      /* bigger hit area via padding so edges are easier to tap */
+      -webkit-user-select: none;
+    }
+
+    .block::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: linear-gradient(135deg, rgba(255,255,255,0.22) 0%, transparent 55%);
+      pointer-events: none;
+    }
+
+    /* countdown ring drawn on the block border */
+    .block::after {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border-radius: 24px;
+      border: 3px solid rgba(255,255,255,0.18);
+      pointer-events: none;
+    }
+
+    @keyframes blockIn {
+      from { transform: scale(0) rotate(-10deg); opacity: 0; }
+      to   { transform: scale(1) rotate(0deg);   opacity: 1; }
+    }
+
+    .block.tapped {
+      animation: blockTap 0.22s ease forwards !important;
+      pointer-events: none;
+    }
+
+    @keyframes blockTap {
+      0%   { transform: scale(1);    opacity: 1; }
+      45%  { transform: scale(1.4) rotate(5deg); opacity: 0.7; }
+      100% { transform: scale(0);    opacity: 0; }
+    }
+
+    .block.expired {
+      animation: blockExpire 0.28s ease forwards !important;
+      pointer-events: none;
+    }
+
+    @keyframes blockExpire {
+      from { transform: scale(1); opacity: 1; }
+      to   { transform: scale(0.2); opacity: 0; }
+    }
+
+    .tap-ring {
+      position: absolute;
+      border-radius: 50%;
+      border: 3px solid rgba(255,255,255,0.6);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      animation: tapRing 0.35s ease-out forwards;
+      z-index: 200;
+    }
+
+    @keyframes tapRing {
+      from { width: 50px; height: 50px; opacity: 0.8; }
+      to   { width: 130px; height: 130px; opacity: 0; }
+    }
+
+    .score-pop {
+      position: absolute;
+      pointer-events: none;
+      font-weight: 900;
+      font-size: 22px;
+      color: #fff;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.5);
+      animation: scorePop 0.65s ease forwards;
+      z-index: 200;
+      white-space: nowrap;
+    }
+
+    @keyframes scorePop {
+      0%   { transform: translate(-50%, -50%) scale(0.4); opacity: 1; }
+      55%  { transform: translate(-50%, -120%) scale(1.15); opacity: 1; }
+      100% { transform: translate(-50%, -190%) scale(0.9); opacity: 0; }
+    }
+
+    .miss-flash {
+      position: absolute;
+      inset: -6px;
+      border-radius: 26px;
+      background: rgba(255,60,60,0.35);
+      pointer-events: none;
+      animation: missFlash 0.4s ease forwards;
+      z-index: 50;
+    }
+
+    @keyframes missFlash {
+      from { opacity: 1; }
+      to   { opacity: 0; }
+    }
+
+    /* === Screens === */
+    .screen {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 300;
+      background: rgba(5,5,20,0.88);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      padding: 0 24px;
+      padding-bottom: var(--safe-bottom);
+    }
+
+    .screen h1 {
+      font-size: clamp(42px, 12vw, 72px);
+      font-weight: 900;
+      color: #fff;
+      text-shadow: 0 0 50px rgba(100,180,255,0.7);
+      margin-bottom: 10px;
+      letter-spacing: -2px;
+    }
+
+    .screen .subtitle {
+      font-size: clamp(16px, 4.5vw, 22px);
+      color: rgba(255,255,255,0.6);
+      text-align: center;
+      margin-bottom: 6px;
+      line-height: 1.4;
+    }
+
+    .screen .hint {
+      font-size: 13px;
+      color: rgba(255,255,255,0.3);
+      text-align: center;
+      margin-top: 2px;
+    }
+
+    .big-btn {
+      margin-top: 36px;
+      padding: 18px 52px;
+      font-size: 20px;
+      font-weight: 700;
+      border: none;
+      border-radius: 50px;
+      background: linear-gradient(135deg, #4facfe, #00f2fe);
+      color: #000;
+      cursor: pointer;
+      box-shadow: 0 10px 36px rgba(79,172,254,0.5);
+      transition: transform 0.12s, box-shadow 0.12s;
+      /* Minimum 44pt touch target per Apple HIG */
+      min-height: 56px;
+      min-width: 180px;
+    }
+
+    .big-btn:active {
+      transform: scale(0.94);
+      box-shadow: 0 4px 16px rgba(79,172,254,0.35);
+    }
+
+    #final-score {
+      font-size: clamp(52px, 14vw, 80px);
+      font-weight: 900;
+      color: #ffd700;
+      letter-spacing: -2px;
+      margin: 18px 0 4px;
+      text-shadow: 0 0 30px rgba(255,215,0,0.5);
+    }
+
+    #final-label { font-size: 14px; color: rgba(255,255,255,0.4); margin-bottom: 0; }
+    #final-best  { font-size: 16px; color: rgba(255,255,255,0.5); margin-top: 4px; }
+
+    #level-badge {
+      position: fixed;
+      bottom: calc(10px + var(--safe-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 20px;
+      padding: 5px 16px;
+      font-size: 13px;
+      color: rgba(255,255,255,0.45);
+      z-index: 100;
+      letter-spacing: 0.5px;
+    }
+
+    .level-up-banner {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: clamp(32px, 9vw, 48px);
+      font-weight: 900;
+      color: #ffd700;
+      text-shadow: 0 0 40px rgba(255,215,0,0.9);
+      pointer-events: none;
+      z-index: 250;
+      animation: levelUpAnim 1s ease forwards;
+      white-space: nowrap;
+    }
+
+    @keyframes levelUpAnim {
+      0%   { opacity: 0; transform: translate(-50%,-50%) scale(0.5); }
+      30%  { opacity: 1; transform: translate(-50%,-50%) scale(1.1); }
+      70%  { opacity: 1; transform: translate(-50%,-50%) scale(1); }
+      100% { opacity: 0; transform: translate(-50%,-65%) scale(0.9); }
+    }
+
+    /* Pulse on a block as time runs out — injected via JS */
+    @keyframes urgentPulse {
+      0%, 100% { box-shadow: 0 8px 28px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.28), 0 0 0 0 rgba(255,80,80,0); }
+      50%       { box-shadow: 0 8px 28px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.28), 0 0 0 8px rgba(255,80,80,0.35); }
+    }
+  </style>
+</head>
+<body>
+
+<div id="hud">
+  <div id="score-display">0</div>
+  <div id="combo-display"></div>
+  <div id="lives-display">❤️❤️❤️</div>
+</div>
+
+<div id="arena"></div>
+<div id="level-badge">Level 1</div>
+
+<!-- Start screen -->
+<div class="screen" id="start-screen">
+  <h1>Block Tap</h1>
+  <p class="subtitle">Tap the blocks before<br>they disappear!</p>
+  <p class="hint">Miss 3 and it's game over</p>
+  <button class="big-btn" id="start-btn">Tap to Play</button>
+</div>
+
+<!-- Game over screen -->
+<div class="screen" id="gameover-screen" style="display:none">
+  <h1>Game Over</h1>
+  <p class="hint" id="final-label">SCORE</p>
+  <div id="final-score">0</div>
+  <p id="final-best"></p>
+  <button class="big-btn" id="restart-btn">Play Again</button>
+</div>
+
+<script>
+  const arena    = document.getElementById('arena');
+  const scoreEl  = document.getElementById('score-display');
+  const comboEl  = document.getElementById('combo-display');
+  const livesEl  = document.getElementById('lives-display');
+  const levelBadge     = document.getElementById('level-badge');
+  const startScreen    = document.getElementById('start-screen');
+  const gameoverScreen = document.getElementById('gameover-screen');
+  const finalScoreEl   = document.getElementById('final-score');
+  const finalBestEl    = document.getElementById('final-best');
+
+  // Prevent iOS bounce / context menus
+  document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+  document.addEventListener('contextmenu', e => e.preventDefault());
+
+  const COLORS = [
+    ['#ff6b6b','#ee5a24'], ['#ffd32a','#f79f1f'], ['#0be881','#05c46b'],
+    ['#4bcffa','#0fbcf9'], ['#f8a5c2','#f78fb3'], ['#b388ff','#7c4dff'],
+    ['#fd9644','#e67e22'], ['#26de81','#20bf6b'], ['#45aaf2','#2d98da'],
+    ['#fd79a8','#e84393'],
+  ];
+  const EMOJIS = ['⭐','💎','🔥','⚡','🎯','💥','🌟','✨','🎲','🏆'];
+
+  let score = 0, combo = 0, lives = 3, level = 1;
+  let spawnInterval;
+  let activeBlocks = new Set();
+  let running = false;
+  let bestScore = parseInt(localStorage.getItem('blocktap_best') || '0');
+
+  const BASE_SPAWN_MS   = 1050;
+  const BASE_LIFE_MS    = 2300;
+  const MIN_SPAWN_MS    = 320;
+  const MIN_LIFE_MS     = 800;
+  const MAX_SIMULTANEOUS = 8;
+
+  const getSpawnInterval  = () => Math.max(MIN_SPAWN_MS,  BASE_SPAWN_MS  - (level - 1) * 55);
+  const getBlockLife      = () => Math.max(MIN_LIFE_MS,   BASE_LIFE_MS   - (level - 1) * 85);
+  const getMaxBlocks      = () => Math.min(MAX_SIMULTANEOUS, 2 + Math.floor(level * 0.7));
+
+  function spawnBlock() {
+    if (!running || activeBlocks.size >= getMaxBlocks()) return;
+
+    const w = arena.clientWidth;
+    const h = arena.clientHeight;
+
+    // iPhone-friendly block size: 82–100px, always ≥ Apple's 44pt minimum
+    const size = Math.max(82, Math.min(100, 95 - level * 1.5));
+    const margin = 8;
+
+    const x = margin + Math.random() * (w - size - margin * 2);
+    const y = margin + Math.random() * (h - size - margin * 2);
+
+    const [c1, c2] = COLORS[Math.floor(Math.random() * COLORS.length)];
+    const emoji    = EMOJIS[Math.floor(Math.random() * EMOJIS.length)];
+    const lifeMs   = getBlockLife() + (Math.random() * 400 - 200);
+
+    const block = document.createElement('div');
+    block.className = 'block';
+    block.style.cssText =
+      `left:${x}px;top:${y}px;width:${size}px;height:${size}px;` +
+      `background:linear-gradient(135deg,${c1},${c2});`;
+    block.textContent = emoji;
+    arena.appendChild(block);
+    activeBlocks.add(block);
+
+    // Urgent pulse in the last 30% of life
+    const urgentAt = lifeMs * 0.7;
+    const urgentTimer = setTimeout(() => {
+      if (!block.classList.contains('tapped') && !block.classList.contains('expired')) {
+        block.style.animation = 'urgentPulse 0.4s ease-in-out infinite';
+      }
+    }, urgentAt);
+
+    const onTap = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (block.classList.contains('tapped') || block.classList.contains('expired')) return;
+      clearTimeout(block._expireTimer);
+      clearTimeout(urgentTimer);
+      activeBlocks.delete(block);
+
+      combo++;
+      const pts = 10 * Math.ceil(combo / 5);
+      score += pts;
+      updateHUD();
+      showScorePop(x + size / 2, y + size / 2, `+${pts}`);
+      showComboAnim();
+
+      // ripple at tap point
+      const ring = document.createElement('div');
+      ring.className = 'tap-ring';
+      ring.style.cssText = `left:${x + size/2}px;top:${y + size/2}px;`;
+      arena.appendChild(ring);
+      ring.addEventListener('animationend', () => ring.remove(), { once: true });
+
+      block.classList.add('tapped');
+      block.addEventListener('animationend', () => block.remove(), { once: true });
+    };
+
+    block.addEventListener('touchstart', onTap, { passive: false });
+    block.addEventListener('mousedown',  onTap);
+
+    block._expireTimer = setTimeout(() => {
+      if (!block.classList.contains('tapped')) {
+        clearTimeout(urgentTimer);
+        activeBlocks.delete(block);
+        combo = 0;
+        lives--;
+        updateHUD();
+        addMissFlash(block);
+        block.classList.add('expired');
+        block.addEventListener('animationend', () => block.remove(), { once: true });
+        if (lives <= 0) endGame();
+      }
+    }, lifeMs);
+  }
+
+  function addMissFlash(block) {
+    const flash = document.createElement('div');
+    flash.className = 'miss-flash';
+    block.appendChild(flash);
+  }
+
+  function showScorePop(x, y, text) {
+    const el = document.createElement('div');
+    el.className = 'score-pop';
+    el.textContent = text;
+    el.style.cssText = `left:${x}px;top:${y}px;`;
+    arena.appendChild(el);
+    el.addEventListener('animationend', () => el.remove(), { once: true });
+  }
+
+  function showComboAnim() {
+    comboEl.classList.remove('pop');
+    void comboEl.offsetWidth;
+    if (combo >= 3) {
+      const labels = ['','','','3x Combo!','4x Combo!','5x MEGA!'];
+      comboEl.textContent = combo < labels.length ? labels[combo] : `${combo}x INSANE!`;
+      comboEl.classList.add('pop');
+    } else {
+      comboEl.textContent = '';
+    }
+  }
+
+  function updateHUD() {
+    scoreEl.textContent = score.toLocaleString();
+    livesEl.textContent = '❤️'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
+
+    const newLevel = Math.floor(score / 150) + 1;
+    if (newLevel > level) {
+      level = newLevel;
+      levelBadge.textContent = `Level ${level}`;
+      showLevelUp();
+      restartSpawner();
+    }
+  }
+
+  function showLevelUp() {
+    const el = document.createElement('div');
+    el.className = 'level-up-banner';
+    el.textContent = `Level ${level}!`;
+    document.body.appendChild(el);
+    el.addEventListener('animationend', () => el.remove(), { once: true });
+  }
+
+  function restartSpawner() {
+    clearInterval(spawnInterval);
+    spawnInterval = setInterval(spawnBlock, getSpawnInterval());
+    setTimeout(spawnBlock, 60);
+    setTimeout(spawnBlock, 220);
+  }
+
+  function startGame() {
+    score = 0; combo = 0; lives = 3; level = 1;
+    activeBlocks.forEach(b => { clearTimeout(b._expireTimer); b.remove(); });
+    activeBlocks.clear();
+    arena.innerHTML = '';
+    updateHUD();
+    levelBadge.textContent = 'Level 1';
+    comboEl.textContent = '';
+    running = true;
+    spawnBlock();
+    setTimeout(spawnBlock, 300);
+    spawnInterval = setInterval(spawnBlock, getSpawnInterval());
+  }
+
+  function endGame() {
+    running = false;
+    clearInterval(spawnInterval);
+    setTimeout(() => {
+      activeBlocks.forEach(b => { clearTimeout(b._expireTimer); b.remove(); });
+      activeBlocks.clear();
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem('blocktap_best', bestScore);
+      }
+      finalScoreEl.textContent = score.toLocaleString();
+      finalBestEl.textContent = score >= bestScore
+        ? '🏆 New best score!'
+        : `Best: ${bestScore.toLocaleString()}`;
+      gameoverScreen.style.display = 'flex';
+    }, 400);
+  }
+
+  document.getElementById('start-btn').addEventListener('touchstart', e => {
+    e.preventDefault();
+    startScreen.style.display = 'none';
+    startGame();
+  }, { passive: false });
+  document.getElementById('start-btn').addEventListener('mousedown', () => {
+    startScreen.style.display = 'none';
+    startGame();
+  });
+
+  document.getElementById('restart-btn').addEventListener('touchstart', e => {
+    e.preventDefault();
+    gameoverScreen.style.display = 'none';
+    startGame();
+  }, { passive: false });
+  document.getElementById('restart-btn').addEventListener('mousedown', () => {
+    gameoverScreen.style.display = 'none';
+    startGame();
+  });
+
+  // Animated star field background
+  (function starField() {
+    const canvas = document.createElement('canvas');
+    canvas.style.cssText = 'position:fixed;inset:0;z-index:-1;pointer-events:none';
+    document.body.prepend(canvas);
+    const ctx = canvas.getContext('2d');
+    const stars = Array.from({ length: 100 }, () => ({
+      x: Math.random(), y: Math.random(),
+      r: Math.random() * 1.4 + 0.3,
+      a: Math.random(),
+      da: (Math.random() - 0.5) * 0.007,
+    }));
+    function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+    (function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      stars.forEach(s => {
+        s.a = Math.max(0.1, Math.min(1, s.a + s.da));
+        if (s.a <= 0.1 || s.a >= 1) s.da *= -1;
+        ctx.beginPath();
+        ctx.arc(s.x * canvas.width, s.y * canvas.height, s.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255,255,255,${s.a * 0.55})`;
+        ctx.fill();
+      });
+      requestAnimationFrame(draw);
+    })();
+  })();
+</script>
+</body>
+</html>
